@@ -295,6 +295,17 @@ ln -s $G/functions/acm.usb0 $G/configs/c.1/
 n=0
 while [ -z "$(ls /sys/class/udc)" ] && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done
 ls /sys/class/udc > $G/UDC && echo "USB OK: $(cat $G/UDC)" || echo "USB FAIL: no UDC"
+n=0
+while [ ! -b /dev/mmcblk0p91 ] && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done
+mkdir -p /newroot
+if mount -t ext4 /dev/mmcblk0p91 /newroot 2>/dev/null && [ -x /newroot/sbin/init ]; then
+  echo "ROOT OK, starting Debian"
+  mount --move /dev /newroot/dev
+  mount --move /proc /newroot/proc
+  mount --move /sys /newroot/sys
+  exec switch_root /newroot /sbin/init </newroot/dev/console >/newroot/dev/console 2>&1
+fi
+echo "ROOT FAIL: rescue shell"
 while true; do
   [ -c /dev/ttyGS0 ] && TERM=dumb setsid sh -c 'stty cols 100 rows 40; exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
   sleep 2
