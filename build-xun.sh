@@ -220,13 +220,31 @@ cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 };
 
 /* внутренняя память xun: eMMC (sdhc_1 @4744000), питание L24 и L11 как в стоковом DT */
-&sdhc_1 {
-	vmmc-supply = <&pm6125_l24a>;
-	vqmmc-supply = <&pm6125_l11a>;
-	bus-width = <8>;
-	non-removable;
-	mmc-hs200-1_8v;
-	status = "okay";
+&{/soc} {
+	sdhc_1: mmc@4744000 {
+		compatible = "qcom,sm6115-sdhci", "qcom,sdhci-msm-v5";
+		reg = <0x04744000 0x1000>, <0x04745000 0x1000>, <0x04748000 0x8000>;
+		reg-names = "hc", "cqhci", "ice";
+		interrupts = <GIC_SPI 348 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 352 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "hc_irq", "pwr_irq";
+		clocks = <&gcc GCC_SDCC1_AHB_CLK>,
+			 <&gcc GCC_SDCC1_APPS_CLK>,
+			 <&rpmcc RPM_SMD_XO_CLK_SRC>,
+			 <&gcc GCC_SDCC1_ICE_CORE_CLK>;
+		clock-names = "iface", "core", "xo", "ice";
+		resets = <&gcc GCC_SDCC1_BCR>;
+		power-domains = <&rpmpd SM6115_VDDCX>;
+		iommus = <&apps_smmu 0x00c0 0x0>;
+		qcom,dll-config = <0x000f642c>;
+		qcom,ddr-config = <0x80040868>;
+		vmmc-supply = <&pm6125_l24a>;
+		vqmmc-supply = <&pm6125_l11a>;
+		bus-width = <8>;
+		non-removable;
+		mmc-hs200-1_8v;
+		status = "okay";
+	};
 };
 
 &usb_dwc3 {
