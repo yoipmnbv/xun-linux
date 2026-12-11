@@ -131,7 +131,7 @@ cp "$ROOT/kernel.config" "$K/.config"
 "$L/scripts/config" --file "$K/.config" -e FB -e FB_SIMPLE -e FRAMEBUFFER_CONSOLE \
   -e FRAMEBUFFER_CONSOLE_ROTATION -e CONFIGFS_FS -e USB_GADGET -e USB_CONFIGFS -e USB_CONFIGFS_ACM -d DRM_MSM -d DRM_SIMPLEDRM
 "$L/scripts/config" --file "$K/.config" -e BLK_DEV_INITRD --set-str INITRAMFS_SOURCE "$IR" \
-  -e CMDLINE_FORCE --set-str CMDLINE "console=tty0 clk_ignore_unused pd_ignore_unused fbcon=rotate:1 loglevel=8 panic=5"
+  -e CMDLINE_FORCE --set-str CMDLINE "console=tty0 clk_ignore_unused pd_ignore_unused fbcon=rotate:3 loglevel=8 panic=5"
 make -C "$L" O="$K" ARCH=arm64 olddefconfig
 make -C "$L" O="$K" ARCH=arm64 -j6 Image.gz qcom/sm6225-xiaomi-xun.dtb
 
@@ -152,6 +152,6 @@ PY
 cat "$K/shim" "$K/arch/arm64/boot/dts/qcom/sm6225-xiaomi-xun.dtb" > "$K/kernel-dtb"
 python3 "$ROOT/out/src/mkbootimg/mkbootimg.py" --header_version 3 --os_version 16.0.0 --os_patch_level 2026-06 \
   --kernel "$K/kernel-dtb" --ramdisk "$K/rd.gz" \
-  --cmdline 'console=tty0 clk_ignore_unused pd_ignore_unused fbcon=rotate:1 loglevel=8' \
+  --cmdline 'console=tty0 clk_ignore_unused pd_ignore_unused fbcon=rotate:3 loglevel=8' \
   -o "$ROOT/out/boot-xun-linux.img"
 ls -lh "$ROOT/out/boot-xun-linux.img"
