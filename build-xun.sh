@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# xun, этап 1: лог ядра на экране. Запускать из папки Redmi10c.
 set -euo pipefail
 ROOT="$PWD"; L="$ROOT/out/src/linux"; K="$ROOT/out/build/xun"; IR="$K/ir"
 mkdir -p "$K" "$ROOT/out/src"
@@ -9,7 +8,6 @@ git -C "$L" apply "$ROOT/kernel.patch"
 D="$L/arch/arm64/boot/dts/qcom"
 cat > "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 // SPDX-License-Identifier: BSD-3-Clause
-// Redmi Pad SE (xun), этап 1: только лог ядра на экране
 /dts-v1/;
 #include "sm6225.dtsi"
 
