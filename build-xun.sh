@@ -120,7 +120,7 @@ n=0
 while [ -z "$(ls /sys/class/udc)" ] && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done
 ls /sys/class/udc > $G/UDC && echo "USB OK: $(cat $G/UDC)" || echo "USB FAIL: no UDC"
 while true; do
-  [ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+  [ -c /dev/ttyGS0 ] && TERM=dumb setsid sh -c 'stty cols 100 rows 40; exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
   sleep 2
 done
 INIT
