@@ -52,6 +52,50 @@ cat > "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 	};
 };
 DTS
+cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
+
+/* этап 2: USB gadget (взято из DTS fog, PMIC pm6125) */
+&rpm_requests {
+	regulators-0 {
+		compatible = "qcom,rpm-pm6125-regulators";
+
+		pm6125_l12a: l12 {
+			regulator-min-microvolt = <1624000>;
+			regulator-max-microvolt = <1984000>;
+		};
+
+		pm6125_l15a: l15 {
+			regulator-min-microvolt = <2920000>;
+			regulator-max-microvolt = <3232000>;
+		};
+	};
+};
+
+&usb_dwc3 {
+	status = "okay";
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+	phys = <&usb_hsphy>;
+	phy-names = "usb2-phy";
+	/delete-property/ usb-role-switch;
+	/delete-property/ iommus;
+};
+
+&usb_hsphy {
+	compatible = "qcom,usb-snps-femto-v2-phy";
+	clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>, <&gcc GCC_AHB2PHY_USB_CLK>;
+	clock-names = "ref", "cfg_ahb";
+	resets = <&gcc GCC_QUSB2PHY_PRIM_BCR>;
+	vdda-pll-supply = <&pm6125_l12a>;
+	vdda18-supply = <&pm6125_l12a>;
+	vdda33-supply = <&pm6125_l15a>;
+	/delete-property/ nvmem-cells;
+	/delete-property/ nvmem-cell-names;
+	/delete-property/ vdd-supply;
+	/delete-property/ vdda-phy-dpdm-supply;
+	status = "okay";
+};
+DTS
 echo 'dtb-$(CONFIG_ARCH_QCOM) += sm6225-xiaomi-xun.dtb' >> "$D/Makefile"
 rm -rf "$IR"; mkdir -p "$IR"/{bin,dev,proc,sys}
 cp /bin/busybox "$IR/bin/"
@@ -62,15 +106,30 @@ cat > "$IR/init" <<'INIT'
 /bin/busybox mount -t sysfs sys /sys
 exec >/dev/tty0 2>&1
 /bin/busybox echo "HELLO FROM XUN"
-/bin/busybox sleep 60
-/bin/busybox reboot -f
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t configfs none /sys/kernel/config
+G=/sys/kernel/config/usb_gadget/xun
+mkdir -p $G/strings/0x409 $G/configs/c.1 $G/functions/acm.usb0
+echo 0x1d6b > $G/idVendor
+echo 0x0104 > $G/idProduct
+echo xun > $G/strings/0x409/serialnumber
+echo "Xun Linux" > $G/strings/0x409/product
+ln -s $G/functions/acm.usb0 $G/configs/c.1/
+n=0
+while [ -z "$(ls /sys/class/udc)" ] && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done
+ls /sys/class/udc > $G/UDC && echo "USB OK: $(cat $G/UDC)" || echo "USB FAIL: no UDC"
+while true; do
+  [ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+  sleep 2
+done
 INIT
 chmod 755 "$IR/init"
 (cd "$IR" && find . | cpio -o -H newc | gzip > "$K/rd.gz")
 
 cp "$ROOT/kernel.config" "$K/.config"
 "$L/scripts/config" --file "$K/.config" -e FB -e FB_SIMPLE -e FRAMEBUFFER_CONSOLE \
-  -e FRAMEBUFFER_CONSOLE_ROTATION -d DRM_MSM -d DRM_SIMPLEDRM
+  -e FRAMEBUFFER_CONSOLE_ROTATION -e CONFIGFS_FS -e USB_GADGET -e USB_CONFIGFS -e USB_CONFIGFS_ACM -d DRM_MSM -d DRM_SIMPLEDRM
 "$L/scripts/config" --file "$K/.config" -e BLK_DEV_INITRD --set-str INITRAMFS_SOURCE "$IR" \
   -e CMDLINE_FORCE --set-str CMDLINE "console=tty0 clk_ignore_unused pd_ignore_unused fbcon=rotate:1 loglevel=8 panic=5"
 make -C "$L" O="$K" ARCH=arm64 olddefconfig
