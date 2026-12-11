@@ -1,0 +1,20 @@
+name: xun
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves cpio busybox-static zstd
+      - run: |
+          set -o pipefail
+          bash build-xun.sh 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xun
+          path: |
+            out/boot-xun-linux.img
+            build.log
