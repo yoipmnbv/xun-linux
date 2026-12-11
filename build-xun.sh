@@ -12,6 +12,10 @@ cat > "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 // Redmi Pad SE (xun), этап 1: только лог ядра на экране
 /dts-v1/;
 #include "sm6225.dtsi"
+#include "pm6125.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/clock/qcom,rpmcc.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 
 / {
 	model = "Xiaomi Redmi Pad SE";
@@ -55,20 +59,174 @@ DTS
 cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 
 /* этап 2: USB gadget (взято из DTS fog, PMIC pm6125) */
+/* регуляторы и UFS из DTS fog */
 &rpm_requests {
 	regulators-0 {
 		compatible = "qcom,rpm-pm6125-regulators";
+
+		/* PM8008 camera-PMIC VINs (stock: vdd_l1_l2 = s6, vdd_l7 = s7).
+		 * Left off: the PM8008 itself is disabled on this device (see the
+		 * pmic@8 node), so these rails have no consumer. */
+		pm6125_s6a: s6 {
+			regulator-min-microvolt = <1352000>;
+			regulator-max-microvolt = <1456000>;
+		};
+
+		pm6125_s7a: s7 {
+			regulator-min-microvolt = <2040000>;
+			regulator-max-microvolt = <2040000>;
+		};
+
+		pm6125_s8a: s8 {
+			regulator-min-microvolt = <1064000>;
+			regulator-max-microvolt = <1304000>;
+		};
+
+		pm6125_l1a: l1 {
+			regulator-min-microvolt = <952000>;
+			regulator-max-microvolt = <1152000>;
+		};
+
+		/* LPI_MX — LPASS island memory rail (vendor: proxy reg) */
+		pm6125_l2a: l2 {
+			regulator-min-microvolt = <904000>;
+			regulator-max-microvolt = <904000>;
+			regulator-always-on;
+		};
+
+		/* LPI_CX — LPASS island core rail (vendor: proxy reg) */
+		pm6125_l3a: l3 {
+			regulator-min-microvolt = <904000>;
+			regulator-max-microvolt = <904000>;
+			regulator-always-on;
+		};
+
+		/* UFS PHY — live Lineage 0.88 V */
+		pm6125_l4a: l4 {
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <880000>;
+		};
+
+		pm6125_l5a: l5 {
+			regulator-min-microvolt = <1648000>;
+			regulator-max-microvolt = <3304000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l6a: l6 {
+			regulator-min-microvolt = <576000>;
+			regulator-max-microvolt = <656000>;
+		};
+
+		pm6125_l7a: l7 {
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1304000>;
+		};
+
+		pm6125_l8a: l8 {
+			regulator-min-microvolt = <400000>;
+			regulator-max-microvolt = <728000>;
+		};
+
+		pm6125_l9a: l9 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <2000000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l10a: l10 {
+			regulator-min-microvolt = <1704000>;
+			regulator-max-microvolt = <1904000>;
+		};
+
+		/* UFS VCCQ2 — 1.8 V */
+		pm6125_l11a: l11 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-allow-set-load;
+		};
 
 		pm6125_l12a: l12 {
 			regulator-min-microvolt = <1624000>;
 			regulator-max-microvolt = <1984000>;
 		};
 
+		pm6125_l13a: l13 {
+			regulator-min-microvolt = <1504000>;
+			regulator-max-microvolt = <1952000>;
+		};
+
+		pm6125_l14a: l14 {
+			regulator-min-microvolt = <1704000>;
+			regulator-max-microvolt = <1904000>;
+			regulator-allow-set-load;
+		};
+
 		pm6125_l15a: l15 {
 			regulator-min-microvolt = <2920000>;
 			regulator-max-microvolt = <3232000>;
 		};
+
+		pm6125_l16a: l16 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1904000>;
+		};
+
+		pm6125_l17a: l17 {
+			regulator-min-microvolt = <1300000>;
+			regulator-max-microvolt = <1304000>;
+		};
+
+		/* UFS VDDP-REF / PHY PLL — 1.232 V */
+		pm6125_l18a: l18 {
+			regulator-min-microvolt = <1232000>;
+			regulator-max-microvolt = <1232000>;
+		};
+
+		pm6125_l19a: l19 {
+			regulator-min-microvolt = <1624000>;
+			regulator-max-microvolt = <3304000>;
+		};
+
+		pm6125_l20a: l20 {
+			regulator-min-microvolt = <1624000>;
+			regulator-max-microvolt = <3304000>;
+		};
+
+		pm6125_l21a: l21 {
+			regulator-min-microvolt = <2400000>;
+			regulator-max-microvolt = <3544000>;
+		};
+
+		pm6125_l22a: l22 {
+			regulator-min-microvolt = <2952000>;
+			regulator-max-microvolt = <3304000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l23a: l23 {
+			regulator-min-microvolt = <3296000>;
+			regulator-max-microvolt = <3304000>;
+			regulator-always-on;
+		};
+
+		/* UFS VCC — 2.95–2.96 V */
+		pm6125_l24a: l24 {
+			regulator-min-microvolt = <2950000>;
+			regulator-max-microvolt = <2960000>;
+			regulator-allow-set-load;
+		};
 	};
+};
+
+/* внутренняя память xun: eMMC (sdhc_1 @4744000), питание L24 и L11 как в стоковом DT */
+&sdhc_1 {
+	vmmc-supply = <&pm6125_l24a>;
+	vqmmc-supply = <&pm6125_l11a>;
+	bus-width = <8>;
+	non-removable;
+	mmc-hs200-1_8v;
+	status = "okay";
 };
 
 &usb_dwc3 {
