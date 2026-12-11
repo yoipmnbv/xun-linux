@@ -1,0 +1,13 @@
+name: rootfs
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash build-rootfs.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-xun
+          path: out/debian-xun.simg
