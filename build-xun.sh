@@ -14,6 +14,7 @@ cat > "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 #include "sm6225.dtsi"
 #include "pm6125.dtsi"
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/clock/qcom,rpmcc.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 
@@ -270,6 +271,86 @@ cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 	/delete-property/ vdd-supply;
 	/delete-property/ vdda-phy-dpdm-supply;
 	status = "okay";
+};
+
+/* этап 3: кнопки и тач (из DTS fog, GPIO совпадают со стоковым DT xun) */
+&pon_pwrkey {
+	status = "okay";
+};
+
+&pon_resin {
+	linux,code = <KEY_VOLUMEDOWN>;
+	status = "okay";
+};
+
+&pm6125_gpios {
+	status = "okay";
+
+	vol_up_default: vol-up-default-state {
+		pins = "gpio5";
+		function = "normal";
+		input-enable;
+		bias-pull-up;
+	};
+};
+
+/ {
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&vol_up_default>;
+
+		vol_up {
+			label = "volume_up";
+			gpios = <&pm6125_gpios 5 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_KEY>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <10>;
+		};
+	};
+};
+
+/* тач: SPI SE0 работает только как bitbang (см. комментарий в DTS fog) */
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&gpi_dma0 {
+	status = "disabled";
+};
+
+&spi0 {
+	status = "disabled";
+};
+
+/ {
+	spi_gpio_ts: spi {
+		compatible = "spi-gpio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		sck-gpios = <&tlmm 2 GPIO_ACTIVE_HIGH>;
+		mosi-gpios = <&tlmm 1 GPIO_ACTIVE_HIGH>;
+		miso-gpios = <&tlmm 0 GPIO_ACTIVE_HIGH>;
+		cs-gpios = <&tlmm 3 GPIO_ACTIVE_LOW>;
+		num-chipselects = <1>;
+
+		touch@0 {
+			compatible = "focaltech,fts";
+			reg = <0>;
+			spi-max-frequency = <1000000>;
+
+			interrupt-parent = <&tlmm>;
+			interrupts = <80 IRQ_TYPE_EDGE_FALLING>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&ts_int_default>;
+
+			reset-gpios = <&tlmm 86 GPIO_ACTIVE_HIGH>;
+
+			focaltech,max-touch-number = <10>;
+			focaltech,display-coords = <0 0 1199 1919>;
+		};
+	};
 };
 DTS
 echo 'dtb-$(CONFIG_ARCH_QCOM) += sm6225-xiaomi-xun.dtb' >> "$D/Makefile"
