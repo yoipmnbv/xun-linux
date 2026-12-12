@@ -396,8 +396,8 @@ chmod 755 "$IR/init"
 (cd "$IR" && find . | cpio -o -H newc | gzip > "$K/rd.gz")
 
 cp "$ROOT/kernel.config" "$K/.config"
-"$L/scripts/config" --file "$K/.config" -e FB -e FB_SIMPLE -e FRAMEBUFFER_CONSOLE \
-  -e FRAMEBUFFER_CONSOLE_ROTATION -e CONFIGFS_FS -e USB_GADGET -e USB_CONFIGFS -e USB_CONFIGFS_ACM -d DRM_MSM -d DRM_SIMPLEDRM
+"$L/scripts/config" --file "$K/.config" -e FB -d FB_SIMPLE -e DRM -e DRM_SIMPLEDRM -e DRM_FBDEV_EMULATION -e FRAMEBUFFER_CONSOLE \
+  -e FRAMEBUFFER_CONSOLE_ROTATION -e CONFIGFS_FS -e USB_GADGET -e USB_CONFIGFS -e USB_CONFIGFS_ACM -d DRM_MSM
 "$L/scripts/config" --file "$K/.config" -e BLK_DEV_INITRD --set-str INITRAMFS_SOURCE "$IR" \
   -e CMDLINE_FORCE --set-str CMDLINE "console=tty0 clk_ignore_unused pd_ignore_unused fbcon=rotate:3 loglevel=8 panic=5"
 make -C "$L" O="$K" ARCH=arm64 olddefconfig
