@@ -6,6 +6,30 @@ mkdir -p "$K" "$ROOT/out/src"
 [ -d "$L/.git" ] || git clone --branch v7.3 --depth 1 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git "$L"
 git -C "$L" checkout -q -- . && git -C "$L" clean -qfd
 git -C "$L" apply "$ROOT/kernel.patch"
+
+# --- touch: FocalTech FT8203 (SPI) driver and firmware from the xun port ----
+RAW=https://raw.githubusercontent.com/shaka456/redmi_pad_se_xun_linux/xun-bringup-fixes/build
+mkdir -p "$ROOT/out/fw"
+curl -L --fail --retry 3 -o "$L/drivers/input/touchscreen/ft8203-spi.c" "$RAW/kernel-touch/ft8203-spi.c"
+for f in focaltech_ts_fw_huaxing_ft8203.bin focaltech_ts_fw_boe_ft8203.bin; do
+  curl -L --fail --retry 3 -o "$ROOT/out/fw/$f" "$RAW/firmware/$f"
+done
+python3 - "$L/drivers/input/touchscreen" <<'PY'
+import sys
+d=sys.argv[1]
+k=open(d+'/Kconfig').read()
+entry="""config TOUCHSCREEN_FT8203
+	tristate "FocalTech FT8203 SPI touchscreen"
+	depends on SPI && DRM
+	select DRM_PANEL
+	help
+	  FocalTech FT8203 touch controller on SPI (Redmi Pad SE).
+
+"""
+i=k.rindex('endif')
+open(d+'/Kconfig','w').write(k[:i]+entry+k[i:])
+open(d+'/Makefile','a').write('\nobj-$(CONFIG_TOUCHSCREEN_FT8203)\t+= ft8203-spi.o\n')
+PY
 D="$L/arch/arm64/boot/dts/qcom"
 cat > "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 // SPDX-License-Identifier: BSD-3-Clause
@@ -335,27 +359,25 @@ cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 		cs-gpios = <&tlmm 3 GPIO_ACTIVE_LOW>;
 		num-chipselects = <1>;
 
-		touch@0 {
-			compatible = "focaltech,fts";
+		touchscreen@0 {
+			compatible = "focaltech,ft8203";
 			reg = <0>;
 			spi-max-frequency = <1000000>;
-
 			interrupt-parent = <&tlmm>;
 			interrupts = <80 IRQ_TYPE_EDGE_FALLING>;
+			reset-gpios = <&tlmm 86 GPIO_ACTIVE_LOW>;
+			firmware-name = "focaltech_ts_fw_huaxing_ft8203.bin";
 			pinctrl-names = "default";
 			pinctrl-0 = <&ts_int_default>;
-
-			reset-gpios = <&tlmm 86 GPIO_ACTIVE_HIGH>;
-
-			focaltech,max-touch-number = <10>;
-			focaltech,display-coords = <0 0 1199 1919>;
+			vcc-supply = <&pm6125_l9a>;
 		};
 	};
 };
 DTS
 echo 'dtb-$(CONFIG_ARCH_QCOM) += sm6225-xiaomi-xun.dtb' >> "$D/Makefile"
-rm -rf "$IR"; mkdir -p "$IR"/{bin,dev,proc,sys}
+rm -rf "$IR"; mkdir -p "$IR"/{bin,dev,proc,sys,lib/firmware}
 cp /bin/busybox "$IR/bin/"
+cp "$ROOT"/out/fw/focaltech_ts_fw_*_ft8203.bin "$IR/lib/firmware/"
 cat > "$IR/init" <<'INIT'
 #!/bin/busybox sh
 /bin/busybox mount -t devtmpfs dev /dev
@@ -397,7 +419,7 @@ chmod 755 "$IR/init"
 
 cp "$ROOT/kernel.config" "$K/.config"
 "$L/scripts/config" --file "$K/.config" -e FB -d FB_SIMPLE -e DRM -e DRM_SIMPLEDRM -e DRM_FBDEV_EMULATION -e FRAMEBUFFER_CONSOLE \
-  -e FRAMEBUFFER_CONSOLE_ROTATION -e CONFIGFS_FS -e USB_GADGET -e USB_CONFIGFS -e USB_CONFIGFS_ACM -d DRM_MSM
+  -e TOUCHSCREEN_FT8203 -e FRAMEBUFFER_CONSOLE_ROTATION -e CONFIGFS_FS -e USB_GADGET -e USB_CONFIGFS -e USB_CONFIGFS_ACM -d DRM_MSM
 "$L/scripts/config" --file "$K/.config" -e BLK_DEV_INITRD --set-str INITRAMFS_SOURCE "$IR" \
   -e CMDLINE_FORCE --set-str CMDLINE "console=tty0 clk_ignore_unused pd_ignore_unused video=Unknown-1:panel_orientation=left_side_up loglevel=8 panic=5"
 make -C "$L" O="$K" ARCH=arm64 olddefconfig
