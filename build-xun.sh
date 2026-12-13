@@ -11,6 +11,7 @@ git -C "$L" apply "$ROOT/kernel.patch"
 RAW=https://raw.githubusercontent.com/shaka456/redmi_pad_se_xun_linux/xun-bringup-fixes/build
 mkdir -p "$ROOT/out/fw"
 curl -L --fail --retry 3 -o "$L/drivers/input/touchscreen/ft8203-spi.c" "$RAW/kernel-touch/ft8203-spi.c"
+sed -i '0,/#include <drm\/drm_panel.h>/s//#include <linux\/interrupt.h>\n#include <drm\/drm_panel.h>/' "$L/drivers/input/touchscreen/ft8203-spi.c"
 for f in focaltech_ts_fw_huaxing_ft8203.bin focaltech_ts_fw_boe_ft8203.bin; do
   curl -L --fail --retry 3 -o "$ROOT/out/fw/$f" "$RAW/firmware/$f"
 done
