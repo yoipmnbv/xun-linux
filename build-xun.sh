@@ -367,7 +367,7 @@ cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 			interrupt-parent = <&tlmm>;
 			interrupts = <80 IRQ_TYPE_EDGE_FALLING>;
 			reset-gpios = <&tlmm 86 GPIO_ACTIVE_LOW>;
-			firmware-name = "focaltech_ts_fw_huaxing_ft8203.bin";
+			firmware-name = "focaltech_ts_fw_boe_ft8203.bin";
 			pinctrl-names = "default";
 			pinctrl-0 = <&ts_int_default>;
 			vcc-supply = <&pm6125_l9a>;
