@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# xun, этап 1: лог ядра на экране. Запускать из папки Redmi10c.
+# xun, этапы 1-4: лог на экране, USB, тач, Wi-Fi (через модем). Запускать из папки Redmi10c.
 set -euo pipefail
 ROOT="$PWD"; L="$ROOT/out/src/linux"; K="$ROOT/out/build/xun"; IR="$K/ir"
 mkdir -p "$K" "$ROOT/out/src"
@@ -375,6 +375,47 @@ cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
 	};
 };
 DTS
+
+# --- этап 4: Wi-Fi (WCN3950 через модем MPSS) ---------------------------------
+for l in remoteproc_mpss wifi wlan_msa_mem pil_modem_mem rmtfs_mem modem_smp2p_in modem_smp2p_out; do
+  grep -qE "(^|[[:space:]])${l}:" "$D/sm6225.dtsi" "$D/sm6115.dtsi" 2>/dev/null || {
+    echo "xun-wifi: метка '$l' не найдена в sm6225.dtsi/sm6115.dtsi - поправь блок этапа 4" >&2; exit 1; }
+done
+cat >> "$D/sm6225-xiaomi-xun.dts" <<'DTS'
+
+/* этап 4: Wi-Fi WCN3950 через модем (MPSS). Основание: Windows XunWifi/XunModem + стоковый DT xun */
+
+/* сток: modem_region@4ab00000, размер 0x2c00000 */
+&pil_modem_mem {
+	reg = <0x0 0x4ab00000 0x0 0x2c00000>;
+};
+
+/* rmtfs: в стоке буфер динамический (sharedmem-uio без reg), в Windows - PhysAlloc */
+&rmtfs_mem {
+	/delete-property/ reg;
+	size = <0x0 0x200000>;
+	alloc-ranges = <0x0 0x80000000 0x0 0x40000000>;
+};
+
+&remoteproc_mpss {
+	/* modem.mdt + modem.bNN + wlanmdsp.mbn лежат в одной папке; init копирует их с modem_a */
+	firmware-name = "qcom/sm6225/xiaomi/xun/modem.mdt";
+	status = "okay";
+};
+
+&wifi {
+	/* стоковый icnss@c800000: cx-mx=L8, xo=L16, rfa=L17, ch0=L23 (PM6125) */
+	vdd-0.8-cx-mx-supply = <&pm6125_l8a>;
+	vdd-1.8-xo-supply = <&pm6125_l16a>;
+	vdd-1.3-rfa-supply = <&pm6125_l17a>;
+	vdd-3.3-ch0-supply = <&pm6125_l23a>;
+
+	/* Windows-драйвер сам делает SCM assign MSA (Wlfw.c) - TZ его заранее не раздаёт */
+	/delete-property/ qcom,msa-fixed-perm;
+
+	status = "okay";
+};
+DTS
 echo 'dtb-$(CONFIG_ARCH_QCOM) += sm6225-xiaomi-xun.dtb' >> "$D/Makefile"
 rm -rf "$IR"; mkdir -p "$IR"/{bin,dev,proc,sys,lib/firmware}
 cp /bin/busybox "$IR/bin/"
@@ -401,9 +442,100 @@ while [ -z "$(ls /sys/class/udc)" ] && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); do
 ls /sys/class/udc > $G/UDC && echo "USB OK: $(cat $G/UDC)" || echo "USB FAIL: no UDC"
 n=0
 while [ ! -b /dev/mmcblk0p91 ] && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done
+
+xun_wifi_prep() {
+  FWD=/newroot/lib/firmware/qcom/sm6225/xiaomi/xun
+  BD=/newroot/lib/firmware/ath10k/WCN3990/hw1.0
+  if [ ! -f $FWD/modem.mdt ]; then
+    echo "WIFI: ищу modem_a/modem_b"
+    for n in modem_a modem_b; do
+      for p in /sys/class/block/mmcblk0p*; do
+        grep -qx "PARTNAME=$n" "$p/uevent" 2>/dev/null || continue
+        d=/dev/${p##*/}
+        mkdir -p /mnt/modem
+        if mount -t vfat -o ro "$d" /mnt/modem 2>/dev/null; then
+          if [ -f /mnt/modem/image/modem.mdt ]; then
+            mkdir -p $FWD
+            cp -r /mnt/modem/image/. $FWD/ && echo "WIFI: прошивки скопированы с $n"
+            umount /mnt/modem
+            break 2
+          fi
+          umount /mnt/modem
+        fi
+      done
+    done
+  fi
+  [ -f $FWD/modem.mdt ] || { echo "WIFI: modem.mdt не найден, Wi-Fi не заработает"; return 0; }
+  mkdir -p $BD
+  if [ ! -f $BD/board.bin ]; then
+    if [ -f $FWD/bdwlan.bin ]; then
+      cp $FWD/bdwlan.bin $BD/board.bin && echo "WIFI: board.bin <- bdwlan.bin"
+    else
+      f=$(ls $FWD/bdwlan.* 2>/dev/null | head -n 1)
+      [ -n "$f" ] && cp "$f" $BD/board.bin && echo "WIFI: board.bin <- $f (проверь board_id в dmesg)"
+    fi
+  fi
+  S=/newroot/etc/systemd/system
+  mkdir -p $S/multi-user.target.wants /newroot/usr/local/sbin
+  if [ ! -f $S/xun-modem.service ]; then
+cat > /newroot/usr/local/sbin/xun-modem-ctl <<'CTL'
+#!/bin/sh
+for r in /sys/class/remoteproc/remoteproc*; do
+  case "$(readlink -f "$r/device")" in
+    *6080000*) echo "$1" > "$r/state"; echo "modem: $1 ($r)"; exit 0 ;;
+  esac
+done
+echo "remoteproc модема не найден" >&2; exit 1
+CTL
+chmod 755 /newroot/usr/local/sbin/xun-modem-ctl
+cat > $S/xun-rmtfs.service <<'UNIT'
+[Unit]
+Description=xun: rmtfs (EFS для модема)
+ConditionPathExists=/dev/qcom_rmtfs_mem1
+[Service]
+ExecStart=/usr/bin/env rmtfs -r -P
+Restart=always
+RestartSec=1
+UNIT
+cat > $S/xun-tqftpserv.service <<'UNIT'
+[Unit]
+Description=xun: tqftpserv (файлы для модема, wlanmdsp.mbn)
+[Service]
+ExecStart=/usr/bin/env tqftpserv
+Restart=always
+RestartSec=1
+UNIT
+cat > $S/xun-pd-mapper.service <<'UNIT'
+[Unit]
+Description=xun: pd-mapper
+[Service]
+ExecStart=/usr/bin/env pd-mapper
+Restart=always
+RestartSec=1
+UNIT
+cat > $S/xun-modem.service <<'UNIT'
+[Unit]
+Description=xun: запуск модема (MPSS) для Wi-Fi
+After=xun-rmtfs.service xun-tqftpserv.service xun-pd-mapper.service
+Wants=xun-rmtfs.service xun-tqftpserv.service xun-pd-mapper.service
+Before=NetworkManager.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/xun-modem-ctl start
+ExecStop=/usr/local/sbin/xun-modem-ctl stop
+[Install]
+WantedBy=multi-user.target
+UNIT
+    ln -sf ../xun-modem.service $S/multi-user.target.wants/xun-modem.service
+    echo "WIFI: systemd-юниты записаны"
+  fi
+  sync
+}
 mkdir -p /newroot
 if mount -t ext4 /dev/mmcblk0p91 /newroot 2>/dev/null && [ -x /newroot/sbin/init ]; then
   echo "ROOT OK, starting Debian"
+  xun_wifi_prep
   mount --move /dev /newroot/dev
   mount --move /proc /newroot/proc
   mount --move /sys /newroot/sys
@@ -423,7 +555,22 @@ cp "$ROOT/kernel.config" "$K/.config"
   -e TOUCHSCREEN_FT8203 -e FRAMEBUFFER_CONSOLE_ROTATION -e CONFIGFS_FS -e USB_GADGET -e USB_CONFIGFS -e USB_CONFIGFS_ACM -d DRM_MSM
 "$L/scripts/config" --file "$K/.config" -e BLK_DEV_INITRD --set-str INITRAMFS_SOURCE "$IR" \
   -e CMDLINE_FORCE --set-str CMDLINE "console=tty0 clk_ignore_unused pd_ignore_unused video=Unknown-1:panel_orientation=left_side_up loglevel=8 panic=5"
+# этап 4: Wi-Fi через модем. Ядро собирается без модулей, поэтому всё =y
+"$L/scripts/config" --file "$K/.config" \
+  -e NET -e WIRELESS -e CFG80211 -e MAC80211 -e WLAN -e WLAN_VENDOR_ATH \
+  -e ATH10K -e ATH10K_SNOC -e ATH10K_DEBUG \
+  -e QCOM_SCM -e QCOM_MDT_LOADER -e QCOM_Q6V5_COMMON -e QCOM_Q6V5_PAS -e QCOM_SYSMON \
+  -e REMOTEPROC -e QCOM_RPROC_COMMON -e QCOM_PIL_INFO \
+  -e RPMSG -e RPMSG_QCOM_GLINK -e RPMSG_QCOM_GLINK_SMEM \
+  -e QCOM_SMEM -e QCOM_SMP2P -e MAILBOX -e QCOM_APCS_IPC \
+  -e QCOM_RMTFS_MEM -e QCOM_QMI_HELPERS -e QCOM_PDR_HELPERS -e QCOM_RPMPD \
+  -e QRTR -e QRTR_SMD -e QRTR_TUN \
+  -e FAT_FS -e VFAT_FS -e NLS_CODEPAGE_437 -e NLS_ISO8859_1 \
+  -d QCOM_PD_MAPPER
 make -C "$L" O="$K" ARCH=arm64 olddefconfig
+for o in QCOM_Q6V5_PAS ATH10K_SNOC QRTR_SMD RPMSG_QCOM_GLINK_SMEM QCOM_SMP2P QCOM_RMTFS_MEM VFAT_FS; do
+  grep -q "^CONFIG_$o=y" "$K/.config" || echo "ВНИМАНИЕ: CONFIG_$o не включился (нет зависимости в kernel.config?)" >&2
+done
 make -C "$L" O="$K" ARCH=arm64 -j6 Image.gz qcom/sm6225-xiaomi-xun.dtb
 
 [ -d "$ROOT/out/src/mkbootimg" ] || git clone --depth 1 https://android.googlesource.com/platform/system/tools/mkbootimg "$ROOT/out/src/mkbootimg"
